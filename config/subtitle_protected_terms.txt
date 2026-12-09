@@ -11,8 +11,16 @@
 處理器
 著重
 更進一步
+複雜
+複雜的
+對應
+剛才
+啟動
+圖形處理器
 
 # 英文術語
+Boot ROM
+Boot ROM 的
 System Interconnect
 Hardware Platform
 Software Stack

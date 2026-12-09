@@ -6,6 +6,7 @@ from pathlib import Path
 from src.subtitle_alignment import align_segments_with_word_boundaries
 from src.subtitle_segmenter import (
     _display_width, _is_standalone_lead_in, _repair_short_lead_ins,
+    _lead_in_pair_is_acceptable,
     segment_notes_for_subtitles,
 )
 
@@ -138,6 +139,100 @@ class ShortLeadInTests(unittest.TestCase):
         self.assertTrue(all(a["end_seconds"] <= b["start_seconds"]
                             for a, b in zip(aligned, aligned[1:])))
         self.assert_valid(text, segments, 36)
+
+    def test_confirmed_transition_expressions_attach_forward(self):
+        for lead in ("也就是說", "接下來", "總結來說", "比方說", "相反地",
+                     "請注意", "簡單來說", "這時候", "這一頁", "下一頁",
+                     "對 FAE 而言", "對 FAE 來說"):
+            text = lead + "，系統需要先完成所有硬體與軟體的初始化工作。"
+            result = segment_notes_for_subtitles(text)
+            self.assertFalse(any(s["text"] == lead for s in result), lead)
+            self.assert_valid(text, result, 36)
+
+    def test_fae_whitespace_variants_and_case(self):
+        for lead in ("對FAE而言", "對FAE 而言", "對 FAE而言", "對 fae 來說"):
+            text = lead + "，系統需要先完成所有硬體與軟體的初始化工作。"
+            result = segment_notes_for_subtitles(text)
+            self.assertGreater(len(result[0]["text"]), len(lead))
+            self.assert_valid(text, result, 36)
+        self.assertFalse(_is_standalone_lead_in("對 MPU 而言，", 0, len("對 MPU 而言，")))
+
+    def test_six_previous_particle_regressions(self):
+        for text in (
+            "換句話說，MPU 所支援的不只是「一段程式」。",
+            "第二，這個產品最重要的資料處理工作是什麼？",
+            "因此，Single-Core 的重點不是「不能多工」。",
+            "因此，記憶體系統服務的對象並不只有 CPU。",
+            "因此，Data Source 的範圍不只包括啟動程式。",
+            "換句話說，Storage 的選擇不是單純比較規格。",
+        ):
+            result = segment_notes_for_subtitles(text)
+            self.assertFalse(any(s["text"].startswith("的") for s in result), result)
+            self.assert_valid(text, result, 36)
+
+    def test_particle_guard_does_not_reject_the_word_dique(self):
+        text = "因此，先設定，的確可以啟動。"
+        cut = text.index("的")
+        self.assertTrue(_lead_in_pair_is_acceptable(text, 0, cut, len(text), 36, ()))
+
+    def test_protected_term_is_not_left_as_the_only_reflowed_content(self):
+        text = "因此，中間欄位提出 System Interconnect。"
+        result = segment_notes_for_subtitles(text)
+        self.assertTrue(any("提出 System Interconnect" in s["text"] for s in result))
+        self.assertFalse(any(s["text"] == "System Interconnect" for s in result))
+        self.assert_valid(text, result, 36)
+
+    def test_no_feasible_particle_cut_preserves_original_pair(self):
+        text = "因此，甲的乙"
+        spans = [(0, 3), (3, len(text))]
+        with self.assertLogs("src.subtitle_segmenter", level="WARNING"):
+            self.assertEqual(_repair_short_lead_ins(text, spans, 8), spans)
+
+    def test_protection_list_repairs_observed_words_and_collocations(self):
+        for text in (
+            "了解 Chiplet 是把複雜系統功能拆分到不同 Die。",
+            "而是要面對更加複雜的軟體與資料處理需求。",
+            "例如，如果客戶需要執行複雜的作業系統與應用程式。",
+            "這個流程顯示 Boot ROM 的責任有明確範圍。",
+            "換句話說，前面的 Boot ROM 與 Bootloader。",
+        ):
+            result = segment_notes_for_subtitles(text)
+            for term in ("複雜", "Boot ROM"):
+                if term in text:
+                    self.assertTrue(any(term in s["text"] for s in result), result)
+            self.assertFalse(any(s["text"].startswith("的") for s in result), result)
+            self.assert_valid(text, result, 36)
+
+    def test_does_not_repair_unrelated_existing_particle_cut(self):
+        text = "系統功能的實際差異"
+        cut = text.index("的")
+        spans = [(0, cut), (cut, len(text))]
+        self.assertEqual(_repair_short_lead_ins(text, spans, 36), spans)
+
+    def test_stranded_coordination_preserves_pair_without_touching_third_cue(self):
+        text = "總結來說，Bootloader 是 Early Boot 與 Kernel 啟動之間的關鍵角色。"
+        a = text.index("，") + 1
+        b = text.index("與") + 1
+        spans = [(0, a), (a, b), (b, len(text))]
+        with self.assertLogs("src.subtitle_segmenter", level="WARNING"):
+            result = _repair_short_lead_ins(text, spans, 36)
+        self.assertEqual(result, spans)
+
+    def test_week5_review_word_regressions(self):
+        cases = (
+            ("例如，手上是否有對應板卡版本的系統映像。", "對應"),
+            ("下一頁，我們就沿著剛才記錄執行緒被切走的時間點繼續分析。", "剛才"),
+            ("比方說，影像程序剛啟動時還不知道畫格的尺寸。", "啟動"),
+            ("晶片規格上有圖形處理器或神經網路處理器，是硬體條件。", "圖形處理器"),
+        )
+        for text, term in cases:
+            with self.subTest(term=term):
+                result = segment_notes_for_subtitles(text)
+                self.assertTrue(any(term in c["text"] for c in result), result)
+                start = text.index(term)
+                self.assertFalse(any(start < c["source_end_offset"] < start + len(term)
+                                     for c in result))
+                self.assert_valid(text, result, 36)
 
 
 if __name__ == "__main__":

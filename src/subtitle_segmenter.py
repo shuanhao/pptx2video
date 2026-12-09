@@ -739,12 +739,23 @@ _SHORT_LEAD_INS = frozenset((
     "例如", "因此", "所以", "但是", "然而", "不過", "此外", "另外",
     "接著", "然後", "首先", "其次", "最後", "再來", "同時",
     "也就是", "換句話說", "總之",
+    "也就是說", "接下來", "總結來說", "比方說", "相反地", "請注意",
+    "簡單來說", "這時候", "這一頁", "下一頁",
     "for example", "therefore", "however", "next", "first", "second",
     "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
     "tenth", "finally", "in addition",
 ))
+_FAE_LEAD_IN_RE = re.compile(r"對\s*FAE\s*(?:而言|來說)", re.IGNORECASE)
 _ORDINAL_LEAD_IN_RE = re.compile(r"第[一二三四五六七八九十百0-9]+")
 _LEAD_IN_END_RE = re.compile(r"[，,:：、]+\s*$")
+
+
+def _is_short_lead_in_text(shown: str) -> bool:
+    return (
+        shown.casefold() in _SHORT_LEAD_INS
+        or _ORDINAL_LEAD_IN_RE.fullmatch(shown) is not None
+        or _FAE_LEAD_IN_RE.fullmatch(shown) is not None
+    )
 
 
 def _is_standalone_lead_in(
@@ -760,12 +771,44 @@ def _is_standalone_lead_in(
     if not _LEAD_IN_END_RE.search(raw):
         return False
     shown = _subtitle_text_for_span(text, start, end, protected_spans)
-    if (shown.casefold() not in _SHORT_LEAD_INS
-            and _ORDINAL_LEAD_IN_RE.fullmatch(shown) is None):
+    if not _is_short_lead_in_text(shown):
         return False
     actual_start = start + len(raw) - len(raw.lstrip())
     before = text[:actual_start].rstrip(" \t\r")
     return not before or before[-1] in "\n" + _PRIMARY_BREAK_CHARS + _SECONDARY_BREAK_CHARS
+
+
+def _lead_in_pair_is_acceptable(
+    text: str, start: int, cut: int, end: int, max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...],
+) -> bool:
+    """Guard only the new cut made by a local lead-in repair."""
+    if (not _punctuation_boundary_is_legal(text, start, cut, end, protected_spans)
+            or not _fits(text, start, cut, max_width, protected_spans)
+            or not _fits(text, cut, end, max_width, protected_spans)
+            or _is_short_lead_in_text(_subtitle_text_for_span(text, start, cut, protected_spans))
+            or _is_short_lead_in_text(_subtitle_text_for_span(text, cut, end, protected_spans))):
+        return False
+    right = _subtitle_text_for_span(text, cut, end, protected_spans)
+    if right.startswith(tuple(_SECONDARY_BREAK_CHARS)):
+        return False
+    if right.startswith("的"):
+        first_token = next((token.strip() for token in
+                            _tokenize_protected_span(text, cut, end, protected_spans)
+                            if token.strip()), "")
+        if first_token == "的":
+            return False
+    if right.endswith("與"):
+        tokens = [token.strip() for token in
+                  _tokenize_protected_span(text, cut, end, protected_spans)
+                  if token.strip()]
+        if tokens and tokens[-1] == "與":
+            return False
+    # Do not turn a following clause into a cue containing only its term.
+    return not any(
+        start <= a < b <= end and right == _display_text_for_span(text, a, b)
+        for a, b in protected_spans
+    )
 
 
 def _repair_short_lead_ins(
@@ -776,7 +819,9 @@ def _repair_short_lead_ins(
 
     Try a direct merge first. Otherwise reuse token packing on just this cue
     and its next cue, retaining at most two cues. Never split a protected phrase
-    or broaden the search to previous/third cues to force a result.
+    or broaden the search to previous/third cues to force a result. New cuts
+    avoid a detached Chinese particle and a cue containing only a protected
+    term; the closest feasible token edge to the balanced cut is preferred.
     """
     spans = list(spans)
     index = 0
@@ -797,15 +842,24 @@ def _repair_short_lead_ins(
         replacement = _repair_punctuation_boundaries(
             text, replacement, max_width, protected_spans,
         )
-        if (len(replacement) <= 2
-                and not any(_is_standalone_lead_in(text, a, b, protected_spans)
-                            for a, b in replacement)
-                and all(_fits(text, a, b, max_width, protected_spans)
-                        for a, b in replacement)
-                and all(_punctuation_boundary_is_legal(
-                    text, replacement[i][0], replacement[i][1],
-                    replacement[i + 1][1], protected_spans,
-                ) for i in range(len(replacement) - 1))):
+        if len(replacement) == 2:
+            balanced_cut = replacement[0][1]
+            if not _lead_in_pair_is_acceptable(
+                    text, start, balanced_cut, end, max_width, protected_spans):
+                token_edges = set()
+                cursor = start
+                for token in _tokenize_protected_span(text, start, end, protected_spans):
+                    cursor += len(token)
+                    if start < cursor < end:
+                        token_edges.add(cursor)
+                for candidate in sorted(token_edges, key=lambda pos: (abs(pos - balanced_cut), pos)):
+                    if _lead_in_pair_is_acceptable(
+                            text, start, candidate, end, max_width, protected_spans):
+                        replacement = [(start, candidate), (candidate, end)]
+                        break
+        if (len(replacement) == 2
+                and _lead_in_pair_is_acceptable(
+                    text, start, replacement[0][1], end, max_width, protected_spans)):
             spans[index:index + 2] = replacement
         else:
             logging.getLogger(__name__).warning(
