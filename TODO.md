@@ -6,6 +6,8 @@
 
 ## 待進行
 
+- **字幕分段與閱讀品質：字幕優先、局部改善**：已盤點 MPU_WK01～WK05 七類問題，包含 i.MX、檔名／副檔名與 .NET 的標點遺失。工作分支 feature/subtitle-readability 先保存問題基準；字幕程式尚未修改。讀音替換暫緩，沿用既有音訊與 WordBoundary，以具體案例改善及新舊字幕比較驗收，不擴大為通用句型評分工程。詳見 [問題紀錄與本輪範圍](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
+
 - **WebSocket 後端連線清理**：MPU_WK04 的 Python 3.9 真實批次出現 27 次 `Event loop is closed` transport 解構例外，合成仍完成。需確認 session／TLS transport 在 event loop 關閉前完成收尾，涵蓋成功、握手失敗及 timeout；假 transport 測試及 Python 3.13 單頁成功不能代替該情境驗證。與 Codex sandbox 的 socket pair 初始化卡住分開追蹤。
 - **429 限流等待策略**：目前僅失敗後固定等待，成功頁面間沒有固定節流；評估 Retry-After、有上限的 backoff 與必要的批次間隔。MPU_WK04 第 16、26 頁各兩次 429 後成功，不代表限流問題已根治。
 - **PowerPoint 清理可觀測性**：`_open_presentation()` 的 Close 及 `_powerpoint_session()` 的 Quit 例外目前直接忽略；補上警告與原始例外，區分儲存成功及視窗／程序清理結果。MPU_WK04 使用者 log 確認 27 頁插入及儲存完成，但視窗保留；確切 COM 失敗原因尚未取得，不應直接強制結束 PowerPoint。
