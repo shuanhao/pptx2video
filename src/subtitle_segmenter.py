@@ -22,14 +22,8 @@ Design decisions (confirmed with the project owner before implementing):
 1. Max line length is controlled by *display width*, not character count -
    a full-width character (most CJK characters and CJK punctuation) counts
    as 2, everything else (ASCII letters/digits/punctuation) counts as 1.
-   Default is 32 (display width), matching the project owner's requested
-   "16 個全形字" (16 full-width/CJK characters per line, revised down from
-   an initial 20 after checking real Chinese-subtitle conventions - a
-   single line of 20 full-width characters reads as too long) - each is
-   worth 2 display width, so 16 characters is 32 width. Half-width text
-   (ASCII) fits roughly twice as much per line under the same width
-   budget, which is intentional (a line of 32 Latin characters and a line
-   of 16 CJK characters read as roughly the same amount of content).
+   Default is 36 display-width units (18 full-width CJK characters).
+   This is an approximate text-width budget, not a pixel measurement.
 2. Trailing punctuation stripping only removes sentence/clause-final marks
    that are purely rhythmic (｡，、；：.,;: - the line break itself already
    conveys the pause). "？"/"！"/"?"/"!" are kept, because they carry
@@ -65,15 +59,18 @@ Within those constraints, this module:
   limit, preferring the last whitespace boundary within the limit so an
   English word isn't split in half.
 
-Known limitation: trailing-punctuation stripping only looks at the literal
-last character(s) of a line. A line ending in a closing quote/bracket
-after a stripped mark, e.g. "...。」", won't have the "。" stripped, since
-"」" isn't itself a strippable mark and the loop stops there. This is
-narrow enough (and safe - it just leaves slightly more punctuation visible
-than ideal) that it wasn't worth the added complexity for this phase.
+Dotted technical literals (e.g. .NET, i.MX and board.dtb) retain their
+punctuation and stay together when they fit the width budget. Paired opening
+and closing punctuation is attached to content by local, paragraph-bound
+repairs; this does not make an entire quotation indivisible. Straight ASCII
+quotes are intentionally not classified as opening/closing delimiters.
+Sentence punctuation inside a closing delimiter is retained.
+
 """
 
 import re
+from bisect import bisect_right
+from functools import lru_cache
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -92,6 +89,55 @@ _SECONDARY_BREAK_CHARS = "，、；：,;:"
 # point 2).
 _STRIP_TRAILING_CHARS = "。，、；：.,;:"
 
+
+# Only dotted, whitespace-free ASCII literals are protected here. Ordinary
+# English periods followed by whitespace still terminate sentences. There is
+# no general abbreviation dictionary or English phrase protection in this pass.
+_DOTTED_LITERAL_RE = re.compile(
+    r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_-]+)+|\.[A-Za-z][A-Za-z0-9_-]*"
+)
+_OPENING_MARKS = "「『（【《〈“‘([{"
+_CLOSING_MARKS = "」』）】》〉”’)]}"
+
+
+@lru_cache(maxsize=32)
+def _technical_literal_spans(text: str) -> Tuple[Tuple[int, int], ...]:
+    """Bounded cache of original-text offsets; never alter source strings."""
+    return tuple(match.span() for match in _DOTTED_LITERAL_RE.finditer(text))
+
+
+def _literal_span_at(text: str, position: int) -> Optional[Tuple[int, int]]:
+    spans = _technical_literal_spans(text)
+    index = bisect_right(spans, (position, len(text) + 1)) - 1
+    if index >= 0 and position < spans[index][1]:
+        return spans[index]
+    return None
+
+
+def _cut_inside_literal(text: str, position: int) -> bool:
+    span = _literal_span_at(text, position)
+    return span is not None and span[0] < position
+
+
+def _is_technical_literal_punctuation(text: str, position: int) -> bool:
+    return text[position] == "." and _literal_span_at(text, position) is not None
+
+
+def _subtitle_text_for_span(text: str, start: int, end: int) -> str:
+    """Strip rhythmic trailing marks using source context, preserving literals.
+
+    Even an unavoidable cut inside an over-width literal must not erase its
+    dot. Keep all returned offsets in the unchanged original source.
+    """
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    while end > start and text[end - 1] in _STRIP_TRAILING_CHARS:
+        if _is_technical_literal_punctuation(text, end - 1):
+            break
+        end -= 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+    return _display_text_for_span(text, start, end)
 
 def _char_width(ch: str) -> int:
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
@@ -152,7 +198,7 @@ def _display_text_for_span(text: str, start: int, end: int) -> str:
 
 
 def _fits(text: str, start: int, end: int, max_width: int) -> bool:
-    candidate = _strip_trailing_punctuation(_display_text_for_span(text, start, end))
+    candidate = _subtitle_text_for_span(text, start, end)
     return _display_width(candidate) <= max_width
 
 
@@ -216,9 +262,12 @@ def _split_at_chars(text: str, start: int, end: int, break_chars: str) -> List[T
     unit_start = start
     i = start
     while i < end:
-        if text[i] in break_chars and not _is_numeric_literal_punctuation(text, i):
+        if text[i] in break_chars and not _is_numeric_literal_punctuation(text, i) and not _is_technical_literal_punctuation(text, i):
             j = i + 1
-            while j < end and text[j] in break_chars and not _is_numeric_literal_punctuation(text, j):
+            while j < end and text[j] in break_chars and not _is_numeric_literal_punctuation(text, j) and not _is_technical_literal_punctuation(text, j):
+                j += 1
+            # A closing quote/bracket belongs to the sentence it closes.
+            while j < end and text[j] in _CLOSING_MARKS:
                 j += 1
             units.append((unit_start, j))
             unit_start = j
@@ -317,7 +366,7 @@ def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int) -> List
     for i in range(n):
         for j in range(i + 1, n + 1):
             width = _display_width(
-                _strip_trailing_punctuation(_display_text_for_span(text, units[i][0], units[j - 1][1]))
+                _subtitle_text_for_span(text, units[i][0], units[j - 1][1])
             )
             group_width[i][j] = width if width <= max_width else None
 
@@ -493,11 +542,27 @@ def _hard_split(text: str, start: int, end: int, max_width: int) -> List[Tuple[i
     token_units = []
     cursor = start
     for token in tokens:
-        token_units.append((cursor, cursor + len(token)))
+        # jieba can separate a literal into letters and dots. Rejoin its
+        # original spans before width packing; no text is substituted.
+        if token_units and _cut_inside_literal(text, cursor):
+            token_units[-1] = (token_units[-1][0], cursor + len(token))
+        else:
+            token_units.append((cursor, cursor + len(token)))
         cursor += len(token)
 
-    expanded: List[Tuple[int, int]] = []
+    # Attach delimiter-only tokens before packing, so a saturated pair of
+    # lines does not need an impossible two-line repair afterwards.
+    attached_units: List[Tuple[int, int]] = []
     for s, e in token_units:
+        if attached_units and (
+                text[attached_units[-1][0]:attached_units[-1][1]].rstrip().endswith(tuple(_OPENING_MARKS))
+                or text[s:e].lstrip().startswith(tuple(_CLOSING_MARKS))):
+            attached_units[-1] = (attached_units[-1][0], e)
+        else:
+            attached_units.append((s, e))
+
+    expanded: List[Tuple[int, int]] = []
+    for s, e in attached_units:
         if text[s:e].strip() == "":
             continue
         if _fits(text, s, e, max_width):
@@ -557,6 +622,77 @@ def _segment_paragraph(text: str, p_start: int, p_end: int, max_width: int) -> L
     return lines
 
 
+def _has_visible_content(value: str) -> bool:
+    return any(unicodedata.category(ch)[0] not in ("P", "Z", "C") for ch in value)
+
+
+def _punctuation_boundary_is_legal(text: str, start: int, cut: int, end: int) -> bool:
+    left = _subtitle_text_for_span(text, start, cut)
+    right = _subtitle_text_for_span(text, cut, end)
+    return (
+        bool(left) and bool(right)
+        and not left.endswith(tuple(_OPENING_MARKS))
+        and not right.startswith(tuple(_CLOSING_MARKS))
+        and _has_visible_content(left) and _has_visible_content(right)
+        and not _cut_inside_literal(text, cut)
+    )
+
+
+def _repair_punctuation_boundaries(
+    text: str, spans: List[Tuple[int, int]], max_width: int,
+) -> List[Tuple[int, int]]:
+    """Repair only invalid punctuation edges between adjacent subtitle spans.
+
+    Prefer a merge when it fits; otherwise move the shared cut to the nearest
+    feasible jieba token edge. A character-edge fallback handles oversized
+    tokens. No cross-paragraph repairs, new timing, or sentence scoring.
+    Unresolvable input (e.g. an entire punctuation-only paragraph or a width
+    too small for a delimiter and content) is preserved rather than deleted.
+    """
+    spans = list(spans)
+    index = 0
+    while index + 1 < len(spans):
+        start, cut = spans[index]
+        next_start, end = spans[index + 1]
+        left = _subtitle_text_for_span(text, start, cut)
+        right = _subtitle_text_for_span(text, next_start, end)
+        needs_repair = (
+            left.endswith(tuple(_OPENING_MARKS))
+            or right.startswith(tuple(_CLOSING_MARKS))
+            or not _has_visible_content(left)
+            or not _has_visible_content(right)
+        )
+        if not needs_repair:
+            index += 1
+            continue
+        if _fits(text, start, end, max_width):
+            spans[index:index + 2] = [(start, end)]
+            continue
+
+        token_edges = set()
+        cursor = start
+        for token in _jieba_tokenize(text[start:end]):
+            cursor += len(token)
+            token_edges.add(cursor)
+
+        def choose_cut(candidates):
+            for candidate in sorted(candidates, key=lambda pos: (abs(pos - cut), -pos)):
+                if (start < candidate < end
+                        and _punctuation_boundary_is_legal(text, start, candidate, end)
+                        and _fits(text, start, candidate, max_width)
+                        and _fits(text, candidate, end, max_width)):
+                    return candidate
+            return None
+
+        replacement = choose_cut(token_edges)
+        if replacement is None:
+            replacement = choose_cut(range(start + 1, end))
+        if replacement is not None:
+            spans[index:index + 2] = [(start, replacement), (replacement, end)]
+        index += 1
+    return spans
+
+
 def segment_notes_for_subtitles(
     text: str,
     max_display_width: int = DEFAULT_MAX_DISPLAY_WIDTH,
@@ -587,8 +723,9 @@ def segment_notes_for_subtitles(
     segments = []
 
     for p_start, p_end in _split_paragraphs_with_offsets(text):
-        for start, end in _segment_paragraph(text, p_start, p_end, max_display_width):
-            display_text = _strip_trailing_punctuation(_display_text_for_span(text, start, end))
+        spans = _segment_paragraph(text, p_start, p_end, max_display_width)
+        for start, end in _repair_punctuation_boundaries(text, spans, max_display_width):
+            display_text = _subtitle_text_for_span(text, start, end)
             if not display_text:
                 continue
             segments.append({
