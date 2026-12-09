@@ -6,7 +6,7 @@
 
 ## 待進行
 
-- **字幕分段與閱讀品質：字幕優先、局部改善**：第⑦／⑥標點修正及第①／③詞語／術語保護已實作，新增可編輯的 [UTF-8 詞表](config/subtitle_protected_terms.txt)。309 項測試通過，五週詞表涵蓋的 61 處錯切降至 0，沿用既有 WordBoundary 未新增時間異常，尚待實播驗收。接續第④短段重分段；第②／⑤先警示與人工比較。讀音替換暫緩。詳見 [問題與驗證紀錄](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
+- **字幕分段與閱讀品質：字幕優先、局部改善**：第⑦／⑥標點、第①／③詞表保護及第④有限連接詞／序號重分段已實作，詞表見 [UTF-8 詞表](config/subtitle_protected_terms.txt)。324 項測試通過，五週同段落內 100 處符合規則的獨立連接詞／序號降至 0，詞表與時間合法性檢查維持通過。新切點仍有 6 筆語法及 43 筆短時長提醒；第②／⑤維持人工比較，尚待實播驗收。讀音替換暫緩。詳見 [問題與驗證紀錄](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
 
 - **WebSocket 後端連線清理**：MPU_WK04 的 Python 3.9 真實批次出現 27 次 `Event loop is closed` transport 解構例外，合成仍完成。需確認 session／TLS transport 在 event loop 關閉前完成收尾，涵蓋成功、握手失敗及 timeout；假 transport 測試及 Python 3.13 單頁成功不能代替該情境驗證。與 Codex sandbox 的 socket pair 初始化卡住分開追蹤。
 - **429 限流等待策略**：目前僅失敗後固定等待，成功頁面間沒有固定節流；評估 Retry-After、有上限的 backoff 與必要的批次間隔。MPU_WK04 第 16、26 頁各兩次 429 後成功，不代表限流問題已根治。

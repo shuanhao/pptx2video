@@ -66,6 +66,11 @@ repairs; this does not make an entire quotation indivisible. Straight ASCII
 quotes are intentionally not classified as opening/closing delimiters.
 Sentence punctuation inside a closing delimiter is retained.
 
+After punctuation repair, isolated connector/ordinal cues ending in a clause
+delimiter attach forward locally: merge if possible, otherwise repack only the
+cue and its next cue within the same width budget. Paragraph boundaries and
+protected terms remain unchanged; this does not impose a minimum duration.
+
 """
 
 import re
@@ -729,6 +734,89 @@ def _repair_punctuation_boundaries(
     return spans
 
 
+# Narrow, explicit lead-ins, not a general grammar or short-duration rule.
+_SHORT_LEAD_INS = frozenset((
+    "例如", "因此", "所以", "但是", "然而", "不過", "此外", "另外",
+    "接著", "然後", "首先", "其次", "最後", "再來", "同時",
+    "也就是", "換句話說", "總之",
+    "for example", "therefore", "however", "next", "first", "second",
+    "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+    "tenth", "finally", "in addition",
+))
+_ORDINAL_LEAD_IN_RE = re.compile(r"第[一二三四五六七八九十百0-9]+")
+_LEAD_IN_END_RE = re.compile(r"[，,:：、]+\s*$")
+
+
+def _is_standalone_lead_in(
+    text: str, start: int, end: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> bool:
+    """Only recognize a whole lead-in followed by a clause delimiter.
+
+    Require an actual clause/paragraph start: no matching a suffix of an
+    ordinary word, a quoted label, a sentence ending, or an arbitrary short cue.
+    """
+    raw = text[start:end]
+    if not _LEAD_IN_END_RE.search(raw):
+        return False
+    shown = _subtitle_text_for_span(text, start, end, protected_spans)
+    if (shown.casefold() not in _SHORT_LEAD_INS
+            and _ORDINAL_LEAD_IN_RE.fullmatch(shown) is None):
+        return False
+    actual_start = start + len(raw) - len(raw.lstrip())
+    before = text[:actual_start].rstrip(" \t\r")
+    return not before or before[-1] in "\n" + _PRIMARY_BREAK_CHARS + _SECONDARY_BREAK_CHARS
+
+
+def _repair_short_lead_ins(
+    text: str, spans: List[Tuple[int, int]], max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> List[Tuple[int, int]]:
+    """Attach an isolated connector/ordinal forward within one paragraph.
+
+    Try a direct merge first. Otherwise reuse token packing on just this cue
+    and its next cue, retaining at most two cues. Never split a protected phrase
+    or broaden the search to previous/third cues to force a result.
+    """
+    spans = list(spans)
+    index = 0
+    while index + 1 < len(spans):
+        start, cut = spans[index]
+        next_start, end = spans[index + 1]
+        if not _is_standalone_lead_in(text, start, cut, protected_spans):
+            index += 1
+            continue
+        # The caller supplies one paragraph; guard the invariant for helpers too.
+        if "\n" in text[start:end]:
+            index += 1
+            continue
+        if _fits(text, start, end, max_width, protected_spans):
+            spans[index:index + 2] = [(start, end)]
+            continue
+        replacement = _hard_split(text, start, end, max_width, protected_spans)
+        replacement = _repair_punctuation_boundaries(
+            text, replacement, max_width, protected_spans,
+        )
+        if (len(replacement) <= 2
+                and not any(_is_standalone_lead_in(text, a, b, protected_spans)
+                            for a, b in replacement)
+                and all(_fits(text, a, b, max_width, protected_spans)
+                        for a, b in replacement)
+                and all(_punctuation_boundary_is_legal(
+                    text, replacement[i][0], replacement[i][1],
+                    replacement[i + 1][1], protected_spans,
+                ) for i in range(len(replacement) - 1))):
+            spans[index:index + 2] = replacement
+        else:
+            logging.getLogger(__name__).warning(
+                "Cannot attach subtitle lead-in %r within width %s using only "
+                "its next cue; original spans were preserved.",
+                _subtitle_text_for_span(text, start, cut, protected_spans), max_width,
+            )
+        index += 1
+    return spans
+
+
 def segment_notes_for_subtitles(
     text: str,
     max_display_width: int = DEFAULT_MAX_DISPLAY_WIDTH,
@@ -769,7 +857,9 @@ def segment_notes_for_subtitles(
 
     for p_start, p_end in _split_paragraphs_with_offsets(text):
         spans = _segment_paragraph(text, p_start, p_end, max_display_width, protected_spans)
-        for start, end in _repair_punctuation_boundaries(text, spans, max_display_width, protected_spans):
+        spans = _repair_punctuation_boundaries(text, spans, max_display_width, protected_spans)
+        spans = _repair_short_lead_ins(text, spans, max_display_width, protected_spans)
+        for start, end in spans:
             display_text = _subtitle_text_for_span(text, start, end, protected_spans)
             if not display_text:
                 continue
