@@ -1,0 +1,24 @@
+# 字幕保護詞表（UTF-8）：一行一個詞組，修改後重新產生字幕即可。
+# 不替換文字、不影響 TTS；空白行與 # 開頭的整行註解會忽略。
+# 排序不影響結果；重複項目自動去重；英文區分大小寫。
+# 詞組內空格依原樣比對；請勿在詞組後加行內註解。
+# 超過字幕寬度的已命中詞組會警告，該詞組仍可能拆分。
+
+# 中文詞組
+作業系統
+記憶體
+應用程式
+處理器
+著重
+更進一步
+
+# 英文術語
+System Interconnect
+Hardware Platform
+Software Stack
+Embedded Platform
+Data Source
+Bad Block Management
+Memory Controller
+Virtual Address Space
+Process Memory Layout

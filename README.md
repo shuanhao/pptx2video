@@ -4,6 +4,7 @@
 
 - 版本歷史：[CHANGELOG.md](CHANGELOG.md)
 - 還沒完成的工作與已知限制：[TODO.md](TODO.md)
+- 字幕詞組不要拆開：[可編輯保護詞表](config/subtitle_protected_terms.txt)；[維護方法與限制](docs/SUBTITLE_PROTECTED_TERMS.md)。
 - 架構設計、模組職責、專案結構、PowerPoint COM 細節、測試等開發者向內容：[PROJECT_HANDOVER.md](PROJECT_HANDOVER.md)
 - 字幕/切點校準：[docs/CALIBRATION.md](docs/CALIBRATION.md)；把匯出的 MP4 依換頁邊界切成多段：[docs/SPLIT_VIDEO.md](docs/SPLIT_VIDEO.md)
 

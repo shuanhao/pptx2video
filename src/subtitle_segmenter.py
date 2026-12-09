@@ -1,8 +1,8 @@
 """Segment raw PowerPoint speaker notes into subtitle-ready lines.
 
 This is Phase 2 of the SRT subtitle feature (see project discussion / phase
-plan). It is a pure text-processing module - it does not call edge-tts and
-knows nothing about audio timing. Given the *original* notes text for one
+plan). It loads a user-maintained protection list, processes text, and
+does not call edge-tts or determine audio timing. Given the *original* notes text for one
 slide (the same text that gets sent to edge-tts, with paragraph structure
 and punctuation intact - see Phase 1's rationale for sending the
 unmodified original text to TTS first), it produces a list of subtitle
@@ -69,10 +69,14 @@ Sentence punctuation inside a closing delimiter is retained.
 """
 
 import re
+import logging
 from bisect import bisect_right
 from functools import lru_cache
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+from src.subtitle_terms import load_protected_terms, protected_term_spans
 
 DEFAULT_MAX_DISPLAY_WIDTH = 36  # 18 full-width (CJK) characters, per the project owner's "全形18個字"
 
@@ -114,16 +118,22 @@ def _literal_span_at(text: str, position: int) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _cut_inside_literal(text: str, position: int) -> bool:
+def _cut_inside_literal(
+    text: str, position: int, protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> bool:
     span = _literal_span_at(text, position)
-    return span is not None and span[0] < position
+    return ((span is not None and span[0] < position)
+            or any(start < position < end for start, end in protected_spans))
 
 
 def _is_technical_literal_punctuation(text: str, position: int) -> bool:
     return text[position] == "." and _literal_span_at(text, position) is not None
 
 
-def _subtitle_text_for_span(text: str, start: int, end: int) -> str:
+def _subtitle_text_for_span(
+    text: str, start: int, end: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> str:
     """Strip rhythmic trailing marks using source context, preserving literals.
 
     Even an unavoidable cut inside an over-width literal must not erase its
@@ -132,7 +142,8 @@ def _subtitle_text_for_span(text: str, start: int, end: int) -> str:
     while end > start and text[end - 1].isspace():
         end -= 1
     while end > start and text[end - 1] in _STRIP_TRAILING_CHARS:
-        if _is_technical_literal_punctuation(text, end - 1):
+        if (_is_technical_literal_punctuation(text, end - 1)
+                or any(a <= end - 1 < b for a, b in protected_spans)):
             break
         end -= 1
         while end > start and text[end - 1].isspace():
@@ -197,8 +208,8 @@ def _display_text_for_span(text: str, start: int, end: int) -> str:
     return _normalize_whitespace(text[start:end]).strip()
 
 
-def _fits(text: str, start: int, end: int, max_width: int) -> bool:
-    candidate = _subtitle_text_for_span(text, start, end)
+def _fits(text: str, start: int, end: int, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> bool:
+    candidate = _subtitle_text_for_span(text, start, end, protected_spans)
     return _display_width(candidate) <= max_width
 
 
@@ -239,7 +250,7 @@ def _is_numeric_literal_punctuation(text: str, i: int) -> bool:
     return 0 < i < len(text) - 1 and text[i - 1].isdigit() and text[i + 1].isdigit()
 
 
-def _split_at_chars(text: str, start: int, end: int, break_chars: str) -> List[Tuple[int, int]]:
+def _split_at_chars(text: str, start: int, end: int, break_chars: str, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Split ``text[start:end]`` into units, breaking right after each
     *run* of one or more consecutive characters from ``break_chars`` (the
     break characters themselves stay attached to the end of the unit they
@@ -262,9 +273,9 @@ def _split_at_chars(text: str, start: int, end: int, break_chars: str) -> List[T
     unit_start = start
     i = start
     while i < end:
-        if text[i] in break_chars and not _is_numeric_literal_punctuation(text, i) and not _is_technical_literal_punctuation(text, i):
+        if text[i] in break_chars and not _is_numeric_literal_punctuation(text, i) and not _is_technical_literal_punctuation(text, i) and not _cut_inside_literal(text, i + 1, protected_spans):
             j = i + 1
-            while j < end and text[j] in break_chars and not _is_numeric_literal_punctuation(text, j) and not _is_technical_literal_punctuation(text, j):
+            while j < end and text[j] in break_chars and not _is_numeric_literal_punctuation(text, j) and not _is_technical_literal_punctuation(text, j) and not _cut_inside_literal(text, j + 1, protected_spans):
                 j += 1
             # A closing quote/bracket belongs to the sentence it closes.
             while j < end and text[j] in _CLOSING_MARKS:
@@ -279,7 +290,7 @@ def _split_at_chars(text: str, start: int, end: int, break_chars: str) -> List[T
     return [(s, e) for s, e in units if text[s:e].strip()]
 
 
-def _pack_greedy(units: List[Tuple[int, int]], text: str, max_width: int) -> List[Tuple[int, int]]:
+def _pack_greedy(units: List[Tuple[int, int]], text: str, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Greedily merge adjacent units (assumed to already each individually
     fit under ``max_width`` on their own - callers are responsible for
     pre-splitting anything that doesn't) into as few lines as possible
@@ -295,7 +306,7 @@ def _pack_greedy(units: List[Tuple[int, int]], text: str, max_width: int) -> Lis
         if current_start is None:
             current_start, current_end = u_start, u_end
             continue
-        if _fits(text, current_start, u_end, max_width):
+        if _fits(text, current_start, u_end, max_width, protected_spans):
             current_end = u_end
         else:
             assert current_end is not None, "An active unit must have an end offset"
@@ -309,7 +320,7 @@ def _pack_greedy(units: List[Tuple[int, int]], text: str, max_width: int) -> Lis
     return lines
 
 
-def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int) -> List[Tuple[int, int]]:
+def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Split ``units`` into however many lines they need, balancing the
     lines' widths as evenly as possible instead of greedily maximizing
     each one before moving to the next.
@@ -353,7 +364,7 @@ def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int) -> List
     if not units:
         return []
 
-    greedy_lines = _pack_greedy(units, text, max_width)
+    greedy_lines = _pack_greedy(units, text, max_width, protected_spans)
     target_line_count = len(greedy_lines)
     if target_line_count <= 1:
         return greedy_lines
@@ -366,7 +377,7 @@ def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int) -> List
     for i in range(n):
         for j in range(i + 1, n + 1):
             width = _display_width(
-                _subtitle_text_for_span(text, units[i][0], units[j - 1][1])
+                _subtitle_text_for_span(text, units[i][0], units[j - 1][1], protected_spans)
             )
             group_width[i][j] = width if width <= max_width else None
 
@@ -407,7 +418,7 @@ def _pack_units(units: List[Tuple[int, int]], text: str, max_width: int) -> List
     return [(units[j][0], units[i - 1][1]) for j, i in boundaries]
 
 
-def _hard_split_by_characters(text: str, start: int, end: int, max_width: int) -> List[Tuple[int, int]]:
+def _hard_split_by_characters(text: str, start: int, end: int, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Force-cut ``text[start:end]`` into chunks of at most ``max_width``
     display width by walking character-by-character. This is the fallback
     of last resort - it has no notion of "word" at all, so on CJK text
@@ -433,6 +444,10 @@ def _hard_split_by_characters(text: str, start: int, end: int, max_width: int) -
         ch_width = _char_width(ch)
         if width + ch_width > max_width:
             cut = last_space if last_space is not None and last_space > seg_start else i
+            for a, b in protected_spans:
+                if a < cut < b:
+                    cut = a if a > seg_start else b
+                    break
             result.append((seg_start, cut))
             seg_start = cut
             while seg_start < end and text[seg_start].isspace():
@@ -505,7 +520,24 @@ def _merge_numeric_literal_tokens(tokens: List[str]) -> List[str]:
     return merged
 
 
-def _hard_split(text: str, start: int, end: int, max_width: int) -> List[Tuple[int, int]]:
+def _tokenize_protected_span(
+    text: str, start: int, end: int, protected_spans: Tuple[Tuple[int, int], ...],
+) -> List[str]:
+    tokens = []
+    cursor = start
+    for a, b in protected_spans:
+        if a < start or b > end:
+            continue
+        if a > cursor:
+            tokens.extend(_jieba_tokenize(text[cursor:a]))
+        tokens.append(text[a:b])
+        cursor = b
+    if cursor < end:
+        tokens.extend(_jieba_tokenize(text[cursor:end]))
+    return tokens
+
+
+def _hard_split(text: str, start: int, end: int, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Force-split ``text[start:end]`` for the rare case where a single
     punctuation-delimited piece has no punctuation at all to break at
     (e.g. a long run-on clause).
@@ -519,13 +551,10 @@ def _hard_split(text: str, start: int, end: int, max_width: int) -> List[Tuple[i
     verified against the same real text: 5 of 15 character-level cuts
     landed mid-word, versus 0 of 16 with token-based cuts.
 
-    jieba's own segmentation isn't perfect (a domain-specific term not in
-    its dictionary might get split more finely than ideal - use
-    ``jieba.load_userdict()``/``jieba.add_word()`` before calling this if
-    that matters for a given deck), but it is never *wrong* the way a
-    blind character cut can be - splitting between two of its tokens is,
-    at worst, a slightly more conservative break than a human would
-    choose, not a broken word.
+    jieba can also split real Traditional Chinese words incorrectly.
+    Explicit phrase spans from the editable protection list are tokenized as
+    whole units before the remaining gaps go through jieba. Its global
+    dictionary is not mutated, and unlisted words retain existing behavior.
 
     Falls back to ``_hard_split_by_characters`` only for the rare token
     that is, by itself, still wider than ``max_width`` (e.g. a long URL)
@@ -537,14 +566,14 @@ def _hard_split(text: str, start: int, end: int, max_width: int) -> List[Tuple[i
     like "1,000,000" could get corrupted rather than just awkwardly
     broken (also confirmed on real content).
     """
-    tokens = _merge_numeric_literal_tokens(_jieba_tokenize(text[start:end]))
+    tokens = _merge_numeric_literal_tokens(_tokenize_protected_span(text, start, end, protected_spans))
 
     token_units = []
     cursor = start
     for token in tokens:
         # jieba can separate a literal into letters and dots. Rejoin its
         # original spans before width packing; no text is substituted.
-        if token_units and _cut_inside_literal(text, cursor):
+        if token_units and _cut_inside_literal(text, cursor, protected_spans):
             token_units[-1] = (token_units[-1][0], cursor + len(token))
         else:
             token_units.append((cursor, cursor + len(token)))
@@ -565,15 +594,15 @@ def _hard_split(text: str, start: int, end: int, max_width: int) -> List[Tuple[i
     for s, e in attached_units:
         if text[s:e].strip() == "":
             continue
-        if _fits(text, s, e, max_width):
+        if _fits(text, s, e, max_width, protected_spans):
             expanded.append((s, e))
         else:
-            expanded.extend(_hard_split_by_characters(text, s, e, max_width))
+            expanded.extend(_hard_split_by_characters(text, s, e, max_width, protected_spans))
 
-    return _pack_units(expanded, text, max_width)
+    return _pack_units(expanded, text, max_width, protected_spans)
 
 
-def _force_split_sentence(text: str, start: int, end: int, max_width: int) -> List[Tuple[int, int]]:
+def _force_split_sentence(text: str, start: int, end: int, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
     """Break down a single sentence that's already too wide on its own,
     first trying secondary (clause-level) punctuation, then falling back
     to a hard character-level cut for any piece that's still too wide,
@@ -581,22 +610,22 @@ def _force_split_sentence(text: str, start: int, end: int, max_width: int) -> Li
     short clauses should still end up merged back into as few lines as
     the width limit allows, not one line per clause).
     """
-    sub_units = _split_at_chars(text, start, end, _SECONDARY_BREAK_CHARS)
+    sub_units = _split_at_chars(text, start, end, _SECONDARY_BREAK_CHARS, protected_spans)
     if not sub_units:
         sub_units = [(start, end)]
 
     expanded: List[Tuple[int, int]] = []
     for s, e in sub_units:
-        if _fits(text, s, e, max_width):
+        if _fits(text, s, e, max_width, protected_spans):
             expanded.append((s, e))
         else:
-            expanded.extend(_hard_split(text, s, e, max_width))
+            expanded.extend(_hard_split(text, s, e, max_width, protected_spans))
 
-    return _pack_units(expanded, text, max_width)
+    return _pack_units(expanded, text, max_width, protected_spans)
 
 
-def _segment_paragraph(text: str, p_start: int, p_end: int, max_width: int) -> List[Tuple[int, int]]:
-    sentence_units = _split_at_chars(text, p_start, p_end, _PRIMARY_BREAK_CHARS)
+def _segment_paragraph(text: str, p_start: int, p_end: int, max_width: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> List[Tuple[int, int]]:
+    sentence_units = _split_at_chars(text, p_start, p_end, _PRIMARY_BREAK_CHARS, protected_spans)
     if not sentence_units:
         sentence_units = [(p_start, p_end)]
 
@@ -605,18 +634,18 @@ def _segment_paragraph(text: str, p_start: int, p_end: int, max_width: int) -> L
 
     def flush_buffer():
         if buffer:
-            lines.extend(_pack_units(buffer, text, max_width))
+            lines.extend(_pack_units(buffer, text, max_width, protected_spans))
             buffer.clear()
 
     for u_start, u_end in sentence_units:
-        if _fits(text, u_start, u_end, max_width):
+        if _fits(text, u_start, u_end, max_width, protected_spans):
             buffer.append((u_start, u_end))
         else:
             # A too-wide sentence breaks the run of mergeable short
             # sentences - it's handled (and possibly split into several
             # lines) on its own, not blended with neighbors.
             flush_buffer()
-            lines.extend(_force_split_sentence(text, u_start, u_end, max_width))
+            lines.extend(_force_split_sentence(text, u_start, u_end, max_width, protected_spans))
 
     flush_buffer()
     return lines
@@ -626,20 +655,21 @@ def _has_visible_content(value: str) -> bool:
     return any(unicodedata.category(ch)[0] not in ("P", "Z", "C") for ch in value)
 
 
-def _punctuation_boundary_is_legal(text: str, start: int, cut: int, end: int) -> bool:
-    left = _subtitle_text_for_span(text, start, cut)
-    right = _subtitle_text_for_span(text, cut, end)
+def _punctuation_boundary_is_legal(text: str, start: int, cut: int, end: int, protected_spans: Tuple[Tuple[int, int], ...] = ()) -> bool:
+    left = _subtitle_text_for_span(text, start, cut, protected_spans)
+    right = _subtitle_text_for_span(text, cut, end, protected_spans)
     return (
         bool(left) and bool(right)
         and not left.endswith(tuple(_OPENING_MARKS))
         and not right.startswith(tuple(_CLOSING_MARKS))
         and _has_visible_content(left) and _has_visible_content(right)
-        and not _cut_inside_literal(text, cut)
+        and not _cut_inside_literal(text, cut, protected_spans)
     )
 
 
 def _repair_punctuation_boundaries(
     text: str, spans: List[Tuple[int, int]], max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
 ) -> List[Tuple[int, int]]:
     """Repair only invalid punctuation edges between adjacent subtitle spans.
 
@@ -654,8 +684,8 @@ def _repair_punctuation_boundaries(
     while index + 1 < len(spans):
         start, cut = spans[index]
         next_start, end = spans[index + 1]
-        left = _subtitle_text_for_span(text, start, cut)
-        right = _subtitle_text_for_span(text, next_start, end)
+        left = _subtitle_text_for_span(text, start, cut, protected_spans)
+        right = _subtitle_text_for_span(text, next_start, end, protected_spans)
         needs_repair = (
             left.endswith(tuple(_OPENING_MARKS))
             or right.startswith(tuple(_CLOSING_MARKS))
@@ -665,22 +695,22 @@ def _repair_punctuation_boundaries(
         if not needs_repair:
             index += 1
             continue
-        if _fits(text, start, end, max_width):
+        if _fits(text, start, end, max_width, protected_spans):
             spans[index:index + 2] = [(start, end)]
             continue
 
         token_edges = set()
         cursor = start
-        for token in _jieba_tokenize(text[start:end]):
+        for token in _tokenize_protected_span(text, start, end, protected_spans):
             cursor += len(token)
             token_edges.add(cursor)
 
         def choose_cut(candidates):
             for candidate in sorted(candidates, key=lambda pos: (abs(pos - cut), -pos)):
                 if (start < candidate < end
-                        and _punctuation_boundary_is_legal(text, start, candidate, end)
-                        and _fits(text, start, candidate, max_width)
-                        and _fits(text, candidate, end, max_width)):
+                        and _punctuation_boundary_is_legal(text, start, candidate, end, protected_spans)
+                        and _fits(text, start, candidate, max_width, protected_spans)
+                        and _fits(text, candidate, end, max_width, protected_spans)):
                     return candidate
             return None
 
@@ -689,6 +719,12 @@ def _repair_punctuation_boundaries(
             replacement = choose_cut(range(start + 1, end))
         if replacement is not None:
             spans[index:index + 2] = [(start, replacement), (replacement, end)]
+        elif protected_spans:
+            logging.getLogger(__name__).warning(
+                "Cannot attach subtitle punctuation within width %s without "
+                "splitting protected text; original spans were preserved.",
+                max_width,
+            )
         index += 1
     return spans
 
@@ -696,6 +732,8 @@ def _repair_punctuation_boundaries(
 def segment_notes_for_subtitles(
     text: str,
     max_display_width: int = DEFAULT_MAX_DISPLAY_WIDTH,
+    *,
+    protected_terms_path: Optional[Union[str, Path]] = None,
 ) -> List[Dict[str, Any]]:
     """Segment one slide's raw notes text into subtitle line candidates.
 
@@ -708,6 +746,9 @@ def segment_notes_for_subtitles(
             Phase 3's alignment purposes.
         max_display_width: Maximum display width per line (full-width
             chars count as 2, everything else as 1).
+        protected_terms_path: Optional UTF-8 phrase list. Defaults to
+            config/subtitle_protected_terms.txt; reloaded on every call.
+            An empty file disables custom phrase protection.
 
     Returns:
         A list of ``{"text": str, "source_start_offset": int,
@@ -721,11 +762,15 @@ def segment_notes_for_subtitles(
     """
     text = str(text or "")
     segments = []
+    # Read once per call: subsequent calls observe saved list edits immediately.
+    protected_spans = protected_term_spans(
+        text, load_protected_terms(protected_terms_path), max_display_width,
+    )
 
     for p_start, p_end in _split_paragraphs_with_offsets(text):
-        spans = _segment_paragraph(text, p_start, p_end, max_display_width)
-        for start, end in _repair_punctuation_boundaries(text, spans, max_display_width):
-            display_text = _subtitle_text_for_span(text, start, end)
+        spans = _segment_paragraph(text, p_start, p_end, max_display_width, protected_spans)
+        for start, end in _repair_punctuation_boundaries(text, spans, max_display_width, protected_spans):
+            display_text = _subtitle_text_for_span(text, start, end, protected_spans)
             if not display_text:
                 continue
             segments.append({

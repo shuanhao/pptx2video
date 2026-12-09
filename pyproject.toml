@@ -37,3 +37,6 @@ packages = ["src", "pptx2video"]
 
 [project.scripts]
 pptx2video = "src.main:main"
+
+[tool.setuptools.data-files]
+"config" = ["config/subtitle_protected_terms.txt"]
