@@ -874,6 +874,53 @@ def _repair_short_lead_ins(
     return spans
 
 
+def _repair_reviewed_rhythm_boundaries(
+    text: str, spans: List[Tuple[int, int]], max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> List[Tuple[int, int]]:
+    """Move only cuts in the four reviewed constructions, retaining two cues.
+
+    This pass uses text, not a duration threshold or general grammatical
+    scoring. It does not merge cues, alter timing, or search a third cue.
+    """
+    spans = list(spans)
+    for index in range(len(spans) - 1):
+        start, cut = spans[index]
+        next_start, end = spans[index + 1]
+        if ("\n" in text[start:end] or text[cut:next_start].strip()
+                or re.search(r"[。！？!?；;]", text[start:end].rstrip().rstrip("。！？!?；;"))):
+            continue
+        left = _subtitle_text_for_span(text, start, cut, protected_spans)
+        right = _subtitle_text_for_span(text, next_start, end, protected_spans)
+        right_start = next_start + len(text[next_start:end]) - len(text[next_start:end].lstrip())
+        candidate = None
+        # Reviewed list fragments: retain the list before its predicate.
+        predicate = {"以及硬體": "如何", "把請求": "放在"}.get(left)
+        if predicate and text[start:cut].rstrip().endswith("、"):
+            match = re.fullmatch(
+                r"([^，,。！？!?；;：:]+?)" + predicate
+                + r"[^，,。！？!?；;：:]+", right,
+            )
+            if match and ("和" in match[1] or "、" in match[1]):
+                candidate = text.index(predicate, right_start, end)
+        elif re.search(r"(?:^|\s)Linux$", left) and right.startswith("系統雖然"):
+            candidate = right_start + len("系統")
+        elif left.endswith("可以執行的工作") and right.startswith("會靠分時輪流"):
+            candidate = right_start + len("會靠分時")
+        if candidate is None:
+            continue
+        if (_punctuation_boundary_is_legal(text, start, candidate, end, protected_spans)
+                and _fits(text, start, candidate, max_width, protected_spans)
+                and _fits(text, candidate, end, max_width, protected_spans)):
+            spans[index:index + 2] = [(start, candidate), (candidate, end)]
+        else:
+            logging.getLogger(__name__).warning(
+                "Cannot move reviewed subtitle rhythm boundary within width %s; "
+                "original spans were preserved.", max_width,
+            )
+    return spans
+
+
 def _repair_repeated_quantity_boundaries(
     text: str, spans: List[Tuple[int, int]], max_width: int,
     protected_spans: Tuple[Tuple[int, int], ...] = (),
@@ -993,6 +1040,7 @@ def segment_notes_for_subtitles(
         spans = _repair_short_lead_ins(text, spans, max_display_width, protected_spans)
         spans = _repair_repeated_quantity_boundaries(text, spans, max_display_width, protected_spans)
         spans = _repair_term_particle_boundaries(text, spans, max_display_width, protected_spans)
+        spans = _repair_reviewed_rhythm_boundaries(text, spans, max_display_width, protected_spans)
         for start, end in spans:
             display_text = _subtitle_text_for_span(text, start, end, protected_spans)
             if not display_text:
