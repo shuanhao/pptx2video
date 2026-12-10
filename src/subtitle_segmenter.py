@@ -70,6 +70,9 @@ After punctuation repair, isolated connector/ordinal cues ending in a clause
 delimiter attach forward locally: merge if possible, otherwise repack only the
 cue and its next cue within the same width budget. Paragraph boundaries and
 protected terms remain unchanged; this does not impose a minimum duration.
+A separate narrow pass attaches a standalone 的 to a protection-list term at
+an adjacent cue boundary, only when both cues still fit. Other grammar is not
+parsed, and paragraphs remain hard boundaries.
 
 """
 
@@ -871,6 +874,81 @@ def _repair_short_lead_ins(
     return spans
 
 
+def _repair_repeated_quantity_boundaries(
+    text: str, spans: List[Tuple[int, int]], max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> List[Tuple[int, int]]:
+    """Repair only the reviewed 可以用 / 同一筆...或同一筆... pattern.
+
+    Keep two cues and move the cut before 或. Do not infer other verbs,
+    quantities or conjunctions, cross paragraphs, or override protected spans.
+    """
+    spans = list(spans)
+    for index in range(len(spans) - 1):
+        start, cut = spans[index]
+        next_start, end = spans[index + 1]
+        if ("\n" in text[start:end] or text[cut:next_start].strip()
+                or not _subtitle_text_for_span(
+                    text, start, cut, protected_spans).endswith("可以用")):
+            continue
+        right = _subtitle_text_for_span(text, next_start, end, protected_spans)
+        if re.fullmatch(r"同一筆[^或，,。！？!?；;：:、]+或同一筆[^或，,。！？!?；;：:、]+", right) is None:
+            continue
+        candidate = text.index("或同一筆", next_start, end)
+        if (_punctuation_boundary_is_legal(text, start, candidate, end, protected_spans)
+                and _fits(text, start, candidate, max_width, protected_spans)
+                and _fits(text, candidate, end, max_width, protected_spans)):
+            spans[index:index + 2] = [(start, candidate), (candidate, end)]
+        else:
+            logging.getLogger(__name__).warning(
+                "Cannot repair reviewed repeated-quantity pair within width %s; "
+                "original spans were preserved.", max_width,
+            )
+    return spans
+
+
+def _repair_term_particle_boundaries(
+    text: str, spans: List[Tuple[int, int]], max_width: int,
+    protected_spans: Tuple[Tuple[int, int], ...] = (),
+) -> List[Tuple[int, int]]:
+    """Attach a standalone 的 to a protected term ending the previous cue.
+
+    Only move this one particle, with no merge, wider search, or general
+    grammatical analysis. Preserve the original pair when constraints conflict.
+    """
+    spans = list(spans)
+    for index in range(len(spans) - 1):
+        start, cut = spans[index]
+        next_start, end = spans[index + 1]
+        if "\n" in text[start:end]:
+            continue
+        term_end = cut
+        while term_end > start and text[term_end - 1].isspace():
+            term_end -= 1
+        if not any(start <= a < b == term_end for a, b in protected_spans):
+            continue
+        raw_right = text[next_start:end]
+        particle_start = next_start + len(raw_right) - len(raw_right.lstrip())
+        if particle_start >= end or text[particle_start] != "的":
+            continue
+        first = next((t.strip() for t in
+                      _tokenize_protected_span(text, particle_start, end, protected_spans)
+                      if t.strip()), "")
+        if first != "的":
+            continue
+        candidate = particle_start + 1
+        if (_punctuation_boundary_is_legal(text, start, candidate, end, protected_spans)
+                and _fits(text, start, candidate, max_width, protected_spans)
+                and _fits(text, candidate, end, max_width, protected_spans)):
+            spans[index:index + 2] = [(start, candidate), (candidate, end)]
+        else:
+            logging.getLogger(__name__).warning(
+                "Cannot attach subtitle particle after protected term within "
+                "width %s; original spans were preserved.", max_width,
+            )
+    return spans
+
+
 def segment_notes_for_subtitles(
     text: str,
     max_display_width: int = DEFAULT_MAX_DISPLAY_WIDTH,
@@ -913,6 +991,8 @@ def segment_notes_for_subtitles(
         spans = _segment_paragraph(text, p_start, p_end, max_display_width, protected_spans)
         spans = _repair_punctuation_boundaries(text, spans, max_display_width, protected_spans)
         spans = _repair_short_lead_ins(text, spans, max_display_width, protected_spans)
+        spans = _repair_repeated_quantity_boundaries(text, spans, max_display_width, protected_spans)
+        spans = _repair_term_particle_boundaries(text, spans, max_display_width, protected_spans)
         for start, end in spans:
             display_text = _subtitle_text_for_span(text, start, end, protected_spans)
             if not display_text:
