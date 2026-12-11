@@ -5,6 +5,8 @@ pptx2video (PPTX Auto Presenter)
 
 ## 文件版本
 
+2026-12-11 文件同步：本階段字幕有限改善已完成，最新完整回歸為 355 項（2026-12-10），五週 123 頁完成比較，Week 5 代表案例與七段正式燒錄短片已由使用者確認正常。這是有限案例驗收，不代表全片或所有句型均已解決。 本次只同步文件，未重新執行測試；舊日期與測試數保留為歷史紀錄。現行字幕設計見第 4.4 節，保護詞表操作見 [維護手冊](docs/SUBTITLE_PROTECTED_TERMS.md)，證據與限制見 [問題紀錄](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
+
 2026-11-19 現況：TTS 後端模組化與 XML WordBoundary 相容修正已實作；原 `edge-tts` 維持預設，
 `edge-websocket` 需明確選擇。使用者已回報以實際教材執行兩種產出完整流程；已有 MPU_WK04
 27 頁音訊與 PPTX／VTT log，影片品質及同步精度不超出使用者已提供的結論。
@@ -185,15 +187,23 @@ v0.4.1 修正的 `insert_audio()` 逾時保護與 `--tts-max-retries` 負值防�
 
 **Input**：單頁備忘稿文字
 **Output**：字幕片段清單 `{"text", "source_start_offset", "source_end_offset"}`（後兩者是這段文字在原始備忘稿裡的字元位置，供 4.5 節的對齊邏輯使用）
-**主要依賴**：`jieba`
+**主要依賴**：`jieba`、`subtitle_terms.py` 與可編輯 `config/subtitle_protected_terms.txt`
 
-負責：把備忘稿文字切成適合當一行字幕的片段，純文字運算、跟語音/時間完全無關。
+負責：把備忘稿文字切成適合當一行字幕的片段，純文字運算，不讀取語音或時間；切點改變仍會影響後續 WordBoundary 對齊及最終顯示時長。
 - 依「顯示寬度」斷行（區分全形/半形字元寬度，`DEFAULT_MAX_DISPLAY_WIDTH = 36` 對應「18 個全形字」——這是專案負責人確認過的實際需求單位，不是隨意選的數字；2026-08 從原本的 16 個字調整為 18 個字）
-- 中文用 `jieba` 斷詞，只在詞語邊界切，不會從詞語中間硬切（有實測比對過：字元層級切法在真實內容上 15 次裡有 5 次切壞詞語，改用 `jieba` 後 16 次裡 0 次）
+- 中文以 jieba 詞界優先，必要時仍會字元切割，不能保證任意文字都不拆詞；重要詞組以保護詞表指定，已確認拆詞才追加。歷史抽樣結果不作為通用保證。
 - 段落（`\n` 分隔）永遠是硬邊界，不會跨段落合併——這個決定的取捨是：原文裡「例如：」這類自成一段的極短句子會變成很短的獨立字幕行，目前刻意先不處理（見 TODO.md）
-- 去除句尾多餘標點（`。，、；：`），保留 `？！`
+- 顯示時去除純節奏性句尾標點、保留問號／驚嘆號、技術句點與成對符號；原文及 source offsets 不重寫
 - 正規化空白：中文字之間的空白整個移除、其餘（英文之間、中英文交界）空白收斂成一個
 - 一句話需要拆成多行時，用動態規劃讓每行寬度盡量平均（minimize sum of squared widths），而不是貪婪塞滿導致零碎孤兒行——這是實測真實內容後修正的結果，貪婪塞滿或單純「限制最大寬度」的二分搜尋做法都會留下不平均的短行
+
+#### 現行局部修復順序與保護詞表
+
+先計算原稿的技術字面量／保護詞範圍；每個段落完成基本切分與寬度平衡後，依序修復標點附著、短引導語、已確認重複數量搭配、保護術語後的「的」，最後處理四組已驗收閱讀節奏構式。每個新切點仍遵守字寬、保護範圍與可見內容等限制，衝突時保留並警告。不是通用語法評分或根據顯示秒數的反覆合併。
+
+subtitle_terms.py 每次分段重讀 UTF-8 詞表；空白／整行註解忽略、內部空白及英文大小寫照原稿、重疊取較長詞組，不修改 jieba 全域字典。詞表可放得下才保護，命中超寬項目會警告；預設路徑與 wheel 資料檔位置見維護手冊。讀音表尚未實作，不把此詞表送入 TTS。
+
+更新切點或詞表後重用相符的音訊與 sidecar 重產字幕；不得沿用舊 SRT 的段號去拼接新時間，也不得為拉長字幕直接製造重疊。共享 WordBoundary 可能使前段被裁短，本輪僅修復已確認「工作會」案例的文字切點，未改對齊演算法。SRT 與 VTT 共用分段；本輪七段燒錄驗收不等於更新後的 VTT 掛載已重驗。
 
 ### 4.5 subtitle_alignment.py（v0.5.0 新增）
 
@@ -379,6 +389,7 @@ pptx2video/
 │   ├── subtitle_candidates.py    # 三候選字幕、來源核對及診斷報告
 │   ├── tts.py                    # edge-tts 音訊生成，含逐字時間（WordBoundary）擷取
 │   ├── subtitle_segmenter.py     # 字幕斷句：備忘稿 → 適合當一行字幕的片段（純文字，不涉及時間）
+│   ├── subtitle_terms.py         # 可維護詞表載入與受保護原文範圍
 │   ├── subtitle_alignment.py     # 字幕對齊：把斷好的片段對齊到實際語音時間，輸出 SRT 文字
 │   ├── subtitle_pipeline.py      # 字幕合併：多投影片依實際時間軸合併成一份完整 SRT
 │   ├── ppt_automation.py         # PowerPoint COM 自動化：插入音訊、匯出 MP4
@@ -390,6 +401,8 @@ pptx2video/
 ├── pptx2video/          # 套件入口（`python -m pptx2video ...` 用的就是這個）
 │   ├── __init__.py
 │   └── __main__.py
+├── config/
+│   └── subtitle_protected_terms.txt # UTF-8；一行一個完整詞組
 ├── tests/               # 測試檔案（見第 9 節「如何執行測試」）
 ├── scripts/             # 選用的輔助/驗證腳本，多數不需要真實網路/Windows+PowerPoint 就能跑
 │   ├── smoke_test_word_boundaries.py
@@ -441,6 +454,7 @@ python -m unittest tests.test_pptx_parser -v
 python -m unittest tests.test_tts_generator -v
 python -m unittest tests.test_tts_word_boundaries -v
 python -m unittest tests.test_subtitle_segmenter -v
+python -m unittest tests.test_subtitle_terms tests.test_subtitle_punctuation tests.test_subtitle_connectors tests.test_subtitle_grammar tests.test_subtitle_rhythm -v
 python -m unittest tests.test_subtitle_alignment -v
 python -m unittest tests.test_subtitle_pipeline -v
 python -m unittest tests.test_ppt_automation -v

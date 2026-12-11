@@ -4,6 +4,7 @@
 
 - 版本歷史：[CHANGELOG.md](CHANGELOG.md)
 - 還沒完成的工作與已知限制：[TODO.md](TODO.md)
+- 字幕詞組不要拆開：[可編輯保護詞表](config/subtitle_protected_terms.txt)；[維護方法與限制](docs/SUBTITLE_PROTECTED_TERMS.md)。
 - 架構設計、模組職責、專案結構、PowerPoint COM 細節、測試等開發者向內容：[PROJECT_HANDOVER.md](PROJECT_HANDOVER.md)
 - 字幕/切點校準：[docs/CALIBRATION.md](docs/CALIBRATION.md)；把匯出的 MP4 依換頁邊界切成多段：[docs/SPLIT_VIDEO.md](docs/SPLIT_VIDEO.md)
 
@@ -17,7 +18,7 @@
 - **語音生成**：透過 `edge-tts` 把備忘稿轉成 MP3，依頁碼命名，支援語速/音高調整，失敗時有可設定次數的自動重試。
 - **PowerPoint 音訊插入**：依 effective manifest 插入原始 MP3 或 prepared M4A，來源與新 PPTX 分開保存。
 - **MP4 匯出自動化**：呼叫 PowerPoint「建立視訊」功能匯出 MP4，解析度/FPS/畫質/逾時秒數皆可透過 CLI 調整。
-- **SRT 字幕生成**：備忘稿斷句後對齊 WordBoundary；未匯出時預測，匯出後保留三候選與退回報告。合法時間不等於已確認同步，仍需人工檢查。
+- **SRT 字幕生成**：備忘稿斷句後對齊 WordBoundary；可編輯詞表保護重要詞組，保留技術句點並修復標點附著，針對已確認的引導語、語法與閱讀節奏案例有限調整切點。未匯出時預測，匯出後保留三候選與退回報告，仍需人工檢查。
 - **完整例外分類與 Logging**：失敗情境依類型拋出對應例外，並區分「單頁跳過」與「整體中止」兩種處理策略；終端機維持簡潔輸出，log 檔案永遠保留完整 DEBUG 細節。
 
 版本歷史與各功能導入的時間點請見 [CHANGELOG.md](CHANGELOG.md)。
@@ -140,6 +141,10 @@ python -m pptx2video examples/sample_test.pptx --generate-audio --audio-output-d
 > 🔧 **這一步出錯、或事後想針對某幾頁重跑時**：不用整份 deck 重新跑一次（長講稿可能要一個多小時）。加 `--slides 6,9`（逗號分隔頁碼/區間，例如 `6,8-10`）只重新生成指定頁面，其他頁面已生成好的音檔跟 `manifest.json` 紀錄不會被動到。常見情境：某頁因為網路問題生成失敗、想針對某頁換一下 `--voice`/`--rate` 重試、或下面「疑似漏講偵測」警告某一頁有問題想重新生成確認。指令範例與細節見下方「⚠️ `--generate-audio` 疑似漏講偵測」小節。
 
 ### 8. 產生字幕（SRT）
+
+字幕預設硬上限仍為 36 顯示寬度單位，換行仍是段落硬邊界；沒有不足 1 秒就自動合併的規則。維護 [保護詞表](config/subtitle_protected_terms.txt) 可改善確認過的拆詞，不能指定發音，也不能保證整句語法。修改詞表或更新分段程式後，可重用相符的音訊及 WordBoundary 重產 SRT／VTT；既有字幕與燒錄影片不會自動更新。已有影片時，請依 [完整流程步驟 3](docs/FULL_WORKFLOW.md#步驟-3必要時重建校正字幕) 另存候選，檢查後再燒錄，不需重跑 TTS 或 PowerPoint。
+
+2026-12-11 文件同步：本階段字幕有限改善已完成，最新完整回歸為 355 項（2026-12-10），五週 123 頁完成比較，Week 5 代表案例與七段正式燒錄短片已由使用者確認正常。這是有限案例驗收，不代表全片或所有句型均已解決。 問題範圍與驗收紀錄見 [字幕問題紀錄](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
 
 只要有跑過 `--generate-audio`（這一步會順便把每張投影片的逐字語音時間存成 `slide_XXX.wordboundaries.json`），`--subtitles-output` 就會自動用這份時間資料產生對齊過的字幕，不需要額外參數：
 
@@ -434,7 +439,7 @@ python src/main.py output/deck_with_audio.pptx --export-video --video-output out
 - 已安裝 Microsoft PowerPoint（供 `ppt_automation.py` 使用 Windows COM 自動化插入音訊、匯出 MP4）
 - 若要生成語音，需可連線到 Edge-TTS 服務（`speech.platform.bing.com`）
 - 字幕、音訊準備及燒錄需要 ffmpeg／ffprobe 在 PATH；Edge-TTS 寫入原始 MP3 本身不需 ffmpeg，但主 CLI 預設還會產生字幕。
-- `jieba`（`requirements.txt` 已包含）：中文字幕斷句時避免從詞語中間硬切，第一次呼叫時會建立內部字典，稍微增加起始延遲，屬正常現象
+- `jieba`（`requirements.txt` 已包含）：中文字幕斷句時優先使用詞界，仍可能誤分詞；重要術語可另加保護詞表，第一次呼叫時會建立內部字典，稍微增加起始延遲，屬正常現象
 
 系統架構圖、資料流、模組職責等開發者向內容，請見 [PROJECT_HANDOVER.md](PROJECT_HANDOVER.md)。
 
