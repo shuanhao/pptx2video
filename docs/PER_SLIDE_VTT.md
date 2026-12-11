@@ -82,7 +82,11 @@ WebSocket 握手回傳 HTTP 408／429／500／502／503／504 時，也使用相
 
 ## 共用邏輯
 
-VTT 共用 `subtitle_pipeline._build_slide_captions()` 提供的每頁相對 cues，沿用既有斷句與對齊邏輯。
+VTT 共用 `subtitle_pipeline._build_slide_captions()` 提供的每頁相對 cues，因此重新產生時也會套用本輪保護詞表、技術標點及有限切點修復；時間仍相對於原始 MP3 起點。規則見 [字幕問題紀錄](SUBTITLE_SEGMENTATION_ISSUES.md)，詞表見 [維護手冊](SUBTITLE_PROTECTED_TERMS.md)。
+
+修改詞表或更新分段程式後，需明確重產 VTT，再由使用者更新 PowerPoint 音訊物件上的字幕；不必重生未改變的 MP3。舊 VTT 或已掛載字幕不會自動更新。若改了 notes 或實際讀音文字，則須另外處理音訊及時間資料一致性，不能只重用舊 sidecar。
+
+本輪 SRT／燒錄驗收通過不等於更新後的 VTT 手動掛載已重驗；本頁較早的手動驗收日期及測試數仍為當時版本紀錄。
 
 VTT 僅新增格式、驗證與 CLI 寫檔入口，不依賴音訊準備或影片校正流程，字幕行寬維持既有預設 36。
 

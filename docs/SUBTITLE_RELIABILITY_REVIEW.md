@@ -1,12 +1,14 @@
 # 字幕處理機制與可靠度改善評估報告
 
+> 2026-12-11 現況補充：本文是 2026-09 評估，不是現行待辦清單。本階段已完成技術標點、可維護詞表、有限引導語／語法／節奏修復；355 項測試、五週 123 頁比較及 Week 5 七段燒錄抽查已通過。通用文字模糊比對、跨三段／段落重排及全片品質判定仍未因此完成。請以 [本輪問題與驗收紀錄](SUBTITLE_SEGMENTATION_ISSUES.md) 及 [詞表手冊](SUBTITLE_PROTECTED_TERMS.md) 判讀下文歷史建議。
+
 > 現況對照（2026-10-01）：本文保留原始評估與歷史問題。資料雜湊追溯、匯出後候選 SRT 時間合法性檢查、逐頁 JSON 診斷與 prepared 音訊的 anchor 品質／退回政策已實作，不能再概括為全部尚未實作。文字模糊比對擴充、閱讀品質、跨環境準確率等仍屬建議；原始 MP3 仍用 legacy locator。音訊準備改採固定檔名與 incomplete／ready，失敗後重跑，不保留整批舊版。詳見 [現行手冊](AUDIO_PREPARATION.md)、[Stage 3](AUDIO_PREPARATION_STAGE3.md)、[Stage 4](AUDIO_PREPARATION_STAGE4.md)。
 
 - 撰寫日期：2026-09-30
 - 範圍：講稿、Edge-TTS WordBoundary、逐頁字幕、影片時間定位、SRT 合併與後續燒字幕。
 - 依據：本次對話中閱讀的專案 Markdown 文件，以及實際核對的 `subtitle_pipeline.py`、`subtitle_alignment.py`、`audio_position_locator.py`、`tts.py`、`main.py`、`regenerate_srt_from_export.py` 等程式碼。
 - 文件版本參考：CHANGELOG 最新記錄為 v0.10.0；不代表本次已核對 Git tag、重新執行測試或重現所有歷史案例。
-- 本報告提出的改善均為建議，尚未實作。歷史實測結果、程式現行行為、建議驗收門檻分別標示，不將預期效益視為已證實成果。
+- 本報告撰寫當時提出的改善為建議；後續已實作部分見文首現況對照，不再概括為全部尚未實作。歷史實測結果、程式現行行為、建議驗收門檻分別標示，不將預期效益視為已證實成果。
 
 ## 1. 評估結論
 
