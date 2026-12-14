@@ -19,7 +19,17 @@ TTS 預設語速已依使用者決定由 -10% 改為 +0%，CLI 與模組共用 `
 驗收範圍更新：因 WAV 檔案過大，prepared 音訊生成只保留 M4A／AAC-LC；CLI／模組拒絕 WAV 準備要求，舊檔與既有 manifest 讀取維持相容。實機進度見 Stage 6 的整合分支驗收更新。
 
 現行新增模組：`audio_preparation.py` 每次以原始 MP3 全批重轉為固定檔名，schema 2 manifest 先 incomplete 再 ready；`validate_audio_manifest()` 由載入／插入、字幕與定位入口共用。`subtitle_candidates.py` 管理三份 SRT、來源追溯與逐檔提交，定位失敗不冒充成功。資料流為原始來源 → optional prepared → effective manifest → preview → 插入／匯出 → initial／captions／報告 → 人工選字幕 → 獨立燒錄。參數及失敗政策見 [音訊準備手冊](docs/AUDIO_PREPARATION.md)。
-既有音訊準備／VTT 整合已由 `df9cd98` 合入 main；本輪後端重構屬未發布變更，合併狀態以 Git 紀錄為準。歷史 v0.x 與 Stage 文件描述保留原設計背景，自動化及人工驗收範圍分開記錄。
+音訊準備／VTT 整合已由 `df9cd98`（PR #4）、TTS 後端及完整流程由 `c1c988a`（PR #5）、字幕閱讀品質與相關文件由 `a467745`（PR #6）合入 main。合入主分支不等於已建立新版本 tag；套件版本仍依 pyproject.toml。歷史 v0.x 與 Stage 文件描述保留原設計背景，自動化及人工驗收範圍分開記錄。
+
+## 工作區管理狀態（2026-12-14）
+
+目前主工作目錄為 D:/WorkingCopy/pptx，本輪唯讀檢查位於 main（a467745），與本地 origin/main 追蹤紀錄一致；未 fetch，因此不將該紀錄視為即時遠端狀態。feature/subtitle-readability 與 main 的檔案內容相同；其不同 commit 歷史來自 squash，不能用獨有 commit 數判定功能漏合併。
+
+使用者已確認實際教材只留本地：examples/2026HRT/、examples/2026HRTv3/、examples/EdgeAI/、examples/HumanoidRobot/ 及 examples/ 下該份 MCU 題庫 CSV 不納入版本控制。使用者選擇維持 untracked，不新增 .git/info/exclude 或共用 .gitignore 規則，也不改已追蹤的 sample_test.pptx。提交時繼續明確指定專案檔案，避免把教材納入；不移動或刪除教材。output/、logs/ 已由共用規則忽略，保留來源音訊、時間資料、manifest 與驗收證據。
+
+本儲存庫只登記目前一個 worktree；D:/WorkingCopy/pptx2video 與 SubtitleSegmenter 各有 .git，另有 pptx2video_phase2c_fixed 快照式目錄，不能把這些資料夾當成目前儲存庫已登記的 worktree。進一步唯讀檢查確認：pptx2video 位於 feature/weighted-subtitle-segmentation（337bd89），相對其本地 origin 追蹤紀錄 ahead 14，另有未追蹤實驗與資料；未 fetch，這不是已確認即時遠端仍缺 14 commits。SubtitleSegmenter 位於 main（ae7d4fc），src/ 與 tests/ 未追蹤。這兩個工作目錄不得當成已備份完成的舊副本刪除，需先另外決定保存方式。舊 weighted-subtitle-segmentation 為使用者已停止的評分實驗，先保留參考，不預設整合到 main。
+
+分支清理須先比對已整合版本與原始分支內容，再獨立確認刪除；本輪不刪除本地／遠端分支。後續功能從最新 main 建立新分支，不在舊實驗分支續做。
 
 ## 目標對象
 接手開發者、AI 協作 Agent
@@ -501,3 +511,7 @@ python scripts/burn_subtitles.py --video output/deck.mp4 --srt output/captions_i
 自動縮放僅支援無旋轉、方形像素的上述尺寸；其他影片需完整三個手動值。黑條須位於畫面內，高度不可大於底部 offset。所有影片均需 ffprobe 驗證，失敗停止、不猜測尺寸。輸出不得與輸入影片或字幕同一路徑。
 
 分段入口 `scripts/split_video_by_slides.py --burn-subtitles` 支援相同選項，共用 `src/subtitle_burner.py` 的 probe／resolve 邏輯。第一階段不自動選字幕或燒錄，不需重跑 TTS 或 PowerPoint。
+
+### 舊分支內容核對補充（2026-12-14）
+
+fix/audio-end-anchor 與 e78c396（PR #3）、feature/per-slide-vtt 與 e5a60e7、integration/audio-video-vtt 與 df9cd98（PR #4）均無檔案內容差異。feature/audio-preparation-subtitle-workflow 為 integration/audio-video-vtt 的祖先（is-ancestor 回傳 0），其工作已被整合。加上與現行 main 內容一致的 feature/subtitle-readability，這五個本地分支可列為後續核准清理候選；本輪沒有刪除任何分支。weighted 實驗保留獨立歷史，不整支合入 main，另有工作目錄的新提交與未追蹤內容須先保存。

@@ -14,18 +14,20 @@
 
 - **字幕正式輸出與燒錄抽查已驗收**：Week 5 正式流程重新產生 3383 段，與已驗收版本一致；output/MPU_WK05/video/subtitle_acceptance/ 保留全份字幕及七段燒錄短片。13 個目標畫面靜態檢查通過，使用者已回覆七段播放「正常」，本階段有限改善收尾。片尾與其他未抽查情境不視為已驗收。詳見 [第 14 節](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。
 
-- **本次字幕文件同步已完成（2026-12-11）**：更新 README、CHANGELOG、交接／系統／流程手冊、SRT／VTT／燒錄相依性及歷史現況對照；歷史 PDF 保留並新增現行文件索引。完整盤點及證據範圍見 [第 15 節](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。本次僅文件更新，尚未提交。
+- **本次字幕文件同步已完成（2026-12-11）**：更新 README、CHANGELOG、交接／系統／流程手冊、SRT／VTT／燒錄相依性及歷史現況對照；歷史 PDF 保留並新增現行文件索引。完整盤點及證據範圍見 [第 15 節](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。文件更新已於 88a35bc 提交，並隨 PR #6 squash 合入 main（a467745）。
 
 ## 待進行
 
+- **舊實驗工作保存**：D:/WorkingCopy/pptx2video 位於 weighted 字幕分支，337bd89 相對本地遠端追蹤紀錄 ahead 14，另有未追蹤實驗檔；D:/WorkingCopy/SubtitleSegmenter 的 src/、tests/ 未追蹤。先確認保存方式，不能把這些目錄當成已完整合併／備份的副本清除。教材則依使用者決定維持 untracked，不新增忽略規則。
 
+- **下一階段讀音表**：原始文稿讀正確為優先，先評估容易大量新增與排序的檔案格式，選用中文多音字與 FAE／I2C／RAM 等代表案例；確認讀音稿、字幕原文及 WordBoundary 對應後再做有限實作。尚未實作，不沿用已停止的字幕評分實驗作為新功能基底。
 
 - **WebSocket 後端連線清理**：MPU_WK04 的 Python 3.9 真實批次出現 27 次 `Event loop is closed` transport 解構例外，合成仍完成。需確認 session／TLS transport 在 event loop 關閉前完成收尾，涵蓋成功、握手失敗及 timeout；假 transport 測試及 Python 3.13 單頁成功不能代替該情境驗證。與 Codex sandbox 的 socket pair 初始化卡住分開追蹤。
 - **429 限流等待策略**：目前僅失敗後固定等待，成功頁面間沒有固定節流；評估 Retry-After、有上限的 backoff 與必要的批次間隔。MPU_WK04 第 16、26 頁各兩次 429 後成功，不代表限流問題已根治。
 - **PowerPoint 清理可觀測性**：`_open_presentation()` 的 Close 及 `_powerpoint_session()` 的 Quit 例外目前直接忽略；補上警告與原始例外，區分儲存成功及視窗／程序清理結果。MPU_WK04 使用者 log 確認 27 頁插入及儲存完成，但視窗保留；確切 COM 失敗原因尚未取得，不應直接強制結束 PowerPoint。
 - **擴充新後端驗收紀錄**：使用者已回報實際教材全流程執行，記錄見 [完整操作手冊](docs/FULL_WORKFLOW.md)。更多教材／環境的穩定性、影片對齊報告、採用的校正值與成品品質仍需持續累積；長影片切割依使用者決定維持暫緩。
 
-- **既有整合驗收紀錄與後續覆蓋**：原始 MP3／0 秒、M4A 1／4／8／10 秒、4:3 手動黑條、720p／1080p auto、1080p 部分覆寫與 VTT 回歸已獲使用者確認。大型簡報墊秒及內容完整，本片係數 1.00008 校正後抽查同步；不修改全域校正預設。WAV 生成與 fixed 模式依回饋移除。YunJhe -10% TTS 無音訊根因仍待查；使用者已決定預設語速改為 +0%，保留手動設定及有限重試，見 [語速診斷](docs/TTS_RATE_DIAGNOSTIC.md)。實機範圍詳見 [Stage 6](docs/AUDIO_PREPARATION_STAGE6.md)。既有音訊準備／VTT 已由 `df9cd98` 合回 main；本輪後端重構另依目前 Git 狀態及完整流程手冊追蹤。
+- **既有整合驗收紀錄與後續覆蓋**：原始 MP3／0 秒、M4A 1／4／8／10 秒、4:3 手動黑條、720p／1080p auto、1080p 部分覆寫與 VTT 回歸已獲使用者確認。大型簡報墊秒及內容完整，本片係數 1.00008 校正後抽查同步；不修改全域校正預設。WAV 生成與 fixed 模式依回饋移除。YunJhe -10% TTS 無音訊根因仍待查；使用者已決定預設語速改為 +0%，保留手動設定及有限重試，見 [語速診斷](docs/TTS_RATE_DIAGNOSTIC.md)。實機範圍詳見 [Stage 6](docs/AUDIO_PREPARATION_STAGE6.md)。音訊準備／VTT 已由 `df9cd98`（PR #4）整合，TTS 後端與完整流程文件由 `c1c988a`（PR #5）整合；相關功能不再列為尚待合併，後續只追蹤已知限制及新增素材驗收。
 - **已知文字對齊警告**：MPU_WK01 第 16／20／23 頁孤立 `」`、第 22／23 頁 `mp; Connecti` 曾有警告。本輪使用者確認指定頁面無漏句；警告根因仍待釐清，不能僅因影片可播放就判定演算法問題已解決。
 
 - **定位 `global_scale_correction` 的確切根因**（見 CHANGELOG v0.6.1 第四輪修正、`audio_position_locator.py` 的 `DEFAULT_GLOBAL_SCALE_CORRECTION` docstring）——目前已經有一個經真實 deck 驗證過、精準到次秒等級的經驗校準值可用，但 `find_best_offset_seconds()` 互相關比對內部究竟是哪個環節造成這個跟已播放時間成正比的系統性偏差，還沒有定位到程式碼層級。不影響目前可用性（有校準流程可以繞過，見 `scripts/calibrate_scale.py`），但如果之後要讓工具「不需要每份 deck 手動校準就準」，需要先解決這個。
@@ -45,8 +47,7 @@
 
 ## 已知限制（目前不打算修）
 
-
-- TTS 的 `NoAudioReceived` 已納入有限次重試，但間歇性無音訊根因未確認。重試耗盡時整批中止，可能留下空白／部分 MP3；manifest 僅在整批成功後寫出，既有 manifest 可能與覆寫音檔不一致。目前沒有逐頁可靠續跑或保留舊音檔的交易式更新；後續若改善長簡報復原能力，應另立工作，不作為 VTT 已完成能力。實測紀錄見 [每頁 VTT](docs/PER_SLIDE_VTT.md)。
+- TTS 的 `NoAudioReceived` 已納入有限次重試，但間歇性無音訊根因未確認。現行整批合成先暫存，合成失敗時既有正式音訊、sidecar 與 manifest 保持原樣；進度回報不代表已發布。固定檔名發布仍不是多檔案原子交易：先寫 incomplete，再替換檔案，最後寫 ready，發布中斷可能留新舊混合內容，必須完整重生，不能任意續跑。若需可靠逐頁續跑或發布中斷回復，應另立工作。詳見 [TTS 發布與恢復](docs/TTS_BACKENDS.md#發布與恢復)。
 
 - 插入的音訊在 PowerPoint 編輯 UI 仍顯示「按一下時」，用「投影片放映」現場播放時需要點擊才會出聲。已確認**不影響**匯出的 MP4 影片。只有在未來真的需要現場放映自動播放時才需要回頭處理。
 - `CreateVideoStatus` 的狀態列舉值是依 Microsoft 官方文件假設，未逐一比對所有 PowerPoint 版本。程式碼已加上安全網（回報「完成」後仍會檢查輸出檔案是否存在、非空）來降低這個風險。
