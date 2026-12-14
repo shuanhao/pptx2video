@@ -23,13 +23,15 @@ TTS 預設語速已依使用者決定由 -10% 改為 +0%，CLI 與模組共用 `
 
 ## 工作區管理狀態（2026-12-14）
 
-目前主工作目錄為 D:/WorkingCopy/pptx，本輪唯讀檢查位於 main（a467745），與本地 origin/main 追蹤紀錄一致；未 fetch，因此不將該紀錄視為即時遠端狀態。feature/subtitle-readability 與 main 的檔案內容相同；其不同 commit 歷史來自 squash，不能用獨有 commit 數判定功能漏合併。
+主工作目錄為 D:/WorkingCopy/pptx。2026-12-14 初次唯讀盤點時位於 main（a467745），當時與本地 origin/main 追蹤紀錄一致；其後已完成本地文件提交 97cdc8a，是否推送尚未確認。上述 commit 與同步情形均為歷史紀錄，不代表讀取本文時的 HEAD 或即時遠端狀態；本次文件收尾未執行 Git 查詢或 fetch。初次盤點時 feature/subtitle-readability 與 a467745 的檔案內容相同；不同 commit 歷史來自 squash，不能用獨有 commit 數判定功能漏合併。
 
 使用者已確認實際教材只留本地：examples/2026HRT/、examples/2026HRTv3/、examples/EdgeAI/、examples/HumanoidRobot/ 及 examples/ 下該份 MCU 題庫 CSV 不納入版本控制。使用者選擇維持 untracked，不新增 .git/info/exclude 或共用 .gitignore 規則，也不改已追蹤的 sample_test.pptx。提交時繼續明確指定專案檔案，避免把教材納入；不移動或刪除教材。output/、logs/ 已由共用規則忽略，保留來源音訊、時間資料、manifest 與驗收證據。
 
-本儲存庫只登記目前一個 worktree；D:/WorkingCopy/pptx2video 與 SubtitleSegmenter 各有 .git，另有 pptx2video_phase2c_fixed 快照式目錄，不能把這些資料夾當成目前儲存庫已登記的 worktree。進一步唯讀檢查確認：pptx2video 位於 feature/weighted-subtitle-segmentation（337bd89），相對其本地 origin 追蹤紀錄 ahead 14，另有未追蹤實驗與資料；未 fetch，這不是已確認即時遠端仍缺 14 commits。SubtitleSegmenter 位於 main（ae7d4fc），src/ 與 tests/ 未追蹤。這兩個工作目錄不得當成已備份完成的舊副本刪除，需先另外決定保存方式。舊 weighted-subtitle-segmentation 為使用者已停止的評分實驗，先保留參考，不預設整合到 main。
+使用者已完成資料夾與 ZIP 清理，確認本次保留兩個工作目錄：D:/WorkingCopy/pptx 為正式專案，D:/WorkingCopy/pptx2video 為 weighted 字幕分段實驗專案。pptx2video_phase2c_fixed 快照資料夾及本次盤點的五個 ZIP 已由使用者刪除；不再列為現存資產或待清理項目。先前 SubtitleSegmenter 的盤點只作歷史紀錄，不列入目前保留的兩個工作目錄；本次不推定其具體移除方式，也未重新盤點其他目錄。
 
-分支清理須先比對已整合版本與原始分支內容，再獨立確認刪除；本輪不刪除本地／遠端分支。後續功能從最新 main 建立新分支，不在舊實驗分支續做。
+weighted 專案進度補充：先前盤點的分支為 feature/weighted-subtitle-segmentation（337bd89），相對當時本地 origin 追蹤紀錄 ahead 14，並有未追蹤實驗資料；未 fetch，不能推定即時遠端差距或備份完成。其 docs/PHASE_2D_PRODUCTION_IMPLEMENTATION_BASELINE_INVESTIGATION.md 頂部的歷史文件更正指出 Phase 2D 已 CLOSED / COMPLETE，最終演算法包含 per-K regularization（lambda=40）與 jieba word-boundary 硬限制；Phase 3 已接入 --subtitle-segmentation-engine {legacy,phase2d,compare}，預設仍為 legacy。這是實驗專案的文件／程式進度，並非本次重新驗收結果；尚未與正式專案目前字幕改善版本整合驗證，不應描述成完全沒有完成成果，也不預設整支合入 main。
+
+舊分支依使用者最終決定全部保留、不做異動；本次清理已結束，不再將已整合分支列為待刪除工作。後續功能以正式專案 main 為基礎，是否建立新分支依新任務另行確認，不預設續做或整合 weighted 實驗。
 
 ## 目標對象
 接手開發者、AI 協作 Agent
@@ -514,4 +516,4 @@ python scripts/burn_subtitles.py --video output/deck.mp4 --srt output/captions_i
 
 ### 舊分支內容核對補充（2026-12-14）
 
-fix/audio-end-anchor 與 e78c396（PR #3）、feature/per-slide-vtt 與 e5a60e7、integration/audio-video-vtt 與 df9cd98（PR #4）均無檔案內容差異。feature/audio-preparation-subtitle-workflow 為 integration/audio-video-vtt 的祖先（is-ancestor 回傳 0），其工作已被整合。加上與現行 main 內容一致的 feature/subtitle-readability，這五個本地分支可列為後續核准清理候選；本輪沒有刪除任何分支。weighted 實驗保留獨立歷史，不整支合入 main，另有工作目錄的新提交與未追蹤內容須先保存。
+歷史內容核對結果：fix/audio-end-anchor 與 e78c396（PR #3）、feature/per-slide-vtt 與 e5a60e7、integration/audio-video-vtt 與 df9cd98（PR #4）當時均無檔案內容差異。feature/audio-preparation-subtitle-workflow 為 integration/audio-video-vtt 的祖先，其工作已被整合；feature/subtitle-readability 當時與 a467745 內容一致。這些是先前核對結果，不表示與之後持續更新的 main 永遠相同。使用者最終決定保留全部舊分支，本次沒有刪除分支，也不留下分支清理待辦。

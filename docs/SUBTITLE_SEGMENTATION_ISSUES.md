@@ -521,6 +521,10 @@ Week 5 第 15 頁的「同一筆」候選未通過驗收：使用者認為把「
 
 ### 合併與後續工作狀態（2026-12-14）
 
-字幕改善及 15 份文件更新已隨 PR #6 squash 合入 main，整合 commit 為 a467745；88a35bc 是原功能分支的文件提交。功能分支與 main 檔案內容一致，本文件較早各輪「尚未 commit／待實播」為歷史過程，不是目前待辦。最新完整程式測試仍為 2026-12-10 的 355 項通過，本次僅文件整理，未重新執行測試。
+字幕改善及 15 份文件更新已隨 PR #6 squash 合入 main，整合 commit 為 a467745；88a35bc 是原功能分支的文件提交。先前核對時功能分支與 a467745 檔案內容一致，不表示與後續 main 永遠相同；其後已完成本地文件提交 97cdc8a，是否推送尚未確認。這些 commit 為歷史紀錄，不作為目前 HEAD 的宣告。本文件較早各輪「尚未 commit／待實播」為歷史過程，不是目前待辦。最新已記錄的完整程式測試為 2026-12-10 的 355 項通過，本次僅文件整理，未重新執行測試或 Git 查詢。
 
-使用者確認實際教材只留本地並維持 untracked，不新增本地或共用忽略規則，不修改詞表，不刪除字幕驗收產物。舊功能分支經逐一核對當時整合版本，尾端修正、VTT、音訊影片整合的檔案內容一致，音訊準備已包含於整合分支；可列清理候選但本輪未刪除。已停止的 weighted 字幕評分實驗先保留參考；另一工作目錄 pptx2video 的本地分支比其本地 origin 追蹤紀錄多 14 個 commits 並有未追蹤實驗檔，不能只保存目前 main 或遠端舊狀態就刪除該目錄。本次不擴充字幕演算法，下一階段讀音表評估維持獨立工作。
+使用者確認實際教材只留本地並維持 untracked，不新增本地或共用忽略規則，不修改詞表，不刪除字幕驗收產物。資料夾與 ZIP 清理已由使用者完成，本次保留 D:/WorkingCopy/pptx 正式專案與 D:/WorkingCopy/pptx2video 實驗專案；Phase 2C 快照資料夾及本次盤點的五個 ZIP 已刪除。舊功能分支先前已核對整合情形，最終決定全部保留、不做異動；清理工作結束，不再列為待刪除候選。
+
+weighted 專案進度補充：先前盤點的分支為 feature/weighted-subtitle-segmentation（337bd89），相對當時本地 origin 追蹤紀錄 ahead 14，並有未追蹤實驗資料；未 fetch，不能推定即時遠端差距或備份完成。其 docs/PHASE_2D_PRODUCTION_IMPLEMENTATION_BASELINE_INVESTIGATION.md 頂部的歷史文件更正指出 Phase 2D 已 CLOSED / COMPLETE，最終演算法包含 per-K regularization（lambda=40）與 jieba word-boundary 硬限制；Phase 3 已接入 --subtitle-segmentation-engine {legacy,phase2d,compare}，預設仍為 legacy。這是實驗專案的文件／程式進度，並非本次重新驗收結果；尚未與正式專案目前字幕改善版本整合驗證，不應描述成完全沒有完成成果，也不預設整支合入 main。
+
+本次不擴充字幕演算法；下一階段讀音表或其他新功能另行評估，不因本次文件收尾視為已授權實作。

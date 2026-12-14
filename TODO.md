@@ -16,11 +16,15 @@
 
 - **本次字幕文件同步已完成（2026-12-11）**：更新 README、CHANGELOG、交接／系統／流程手冊、SRT／VTT／燒錄相依性及歷史現況對照；歷史 PDF 保留並新增現行文件索引。完整盤點及證據範圍見 [第 15 節](docs/SUBTITLE_SEGMENTATION_ISSUES.md)。文件更新已於 88a35bc 提交，並隨 PR #6 squash 合入 main（a467745）。
 
+## 工作區清理已結束（2026-12-14）
+
+使用者已刪除 Phase 2C 快照資料夾與本次盤點的五個 ZIP，確認保留 pptx 正式專案及 pptx2video 實驗專案。舊分支全部保留、不做異動。教材保持本地 untracked，不新增忽略規則；本次清理不再列為待辦。詳細進度與歷史盤點範圍見 [交接文件](PROJECT_HANDOVER.md)。
+
 ## 待進行
 
-- **舊實驗工作保存**：D:/WorkingCopy/pptx2video 位於 weighted 字幕分支，337bd89 相對本地遠端追蹤紀錄 ahead 14，另有未追蹤實驗檔；D:/WorkingCopy/SubtitleSegmenter 的 src/、tests/ 未追蹤。先確認保存方式，不能把這些目錄當成已完整合併／備份的副本清除。教材則依使用者決定維持 untracked，不新增忽略規則。
+- **實驗成果保存狀態**：依使用者決定保留 D:/WorkingCopy/pptx2video 供參考，不預設整合至正式專案。2026-12-14 先前盤點為 feature/weighted-subtitle-segmentation（337bd89），相對當時本地 origin 追蹤紀錄 ahead 14，另有未追蹤資料；未 fetch，不能視為即時遠端差距或已完成備份。該專案已有 Phase 2D 完成及 Phase 3 引擎選擇接線，預設仍為 legacy；尚未與正式專案目前字幕版本整合驗證。此項僅追蹤成果保存，資料夾／ZIP 清理與舊分支去留已決定，不再列為待清理工作。
 
-- **下一階段讀音表**：原始文稿讀正確為優先，先評估容易大量新增與排序的檔案格式，選用中文多音字與 FAE／I2C／RAM 等代表案例；確認讀音稿、字幕原文及 WordBoundary 對應後再做有限實作。尚未實作，不沿用已停止的字幕評分實驗作為新功能基底。
+- **下一階段讀音表**：原始文稿讀正確為優先，先評估容易大量新增與排序的檔案格式，選用中文多音字與 FAE／I2C／RAM 等代表案例；確認讀音稿、字幕原文及 WordBoundary 對應後再做有限實作。尚未實作，不預設以 weighted 字幕評分引擎作為新功能基底。
 
 - **WebSocket 後端連線清理**：MPU_WK04 的 Python 3.9 真實批次出現 27 次 `Event loop is closed` transport 解構例外，合成仍完成。需確認 session／TLS transport 在 event loop 關閉前完成收尾，涵蓋成功、握手失敗及 timeout；假 transport 測試及 Python 3.13 單頁成功不能代替該情境驗證。與 Codex sandbox 的 socket pair 初始化卡住分開追蹤。
 - **429 限流等待策略**：目前僅失敗後固定等待，成功頁面間沒有固定節流；評估 Retry-After、有上限的 backoff 與必要的批次間隔。MPU_WK04 第 16、26 頁各兩次 429 後成功，不代表限流問題已根治。
